@@ -1,0 +1,20 @@
+.{
+    .name = .butler,
+    .version = "0.0.0",
+    .fingerprint = 0xc6ddea304ade5ea2, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .zlog = .{
+            .url = "git+https://github.com/max-legrand/zlog?ref=main#2b665da12d38e086da086321c2ac8eaa4c908454",
+            .hash = "zlog-0.0.0-_MGzdepHAAC2WW_tzLdfhKDc6JW_yTPDAu--P7aM4r55",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "vendor/libyaml/include/yaml.h",
+        "vendor/libyaml/src",
+        "vendor/libyaml/License",
+    },
+}
