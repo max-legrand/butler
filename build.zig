@@ -20,7 +20,7 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     });
 
-    const mod = b.addModule("butler", .{
+    const mod = b.addModule("mesero", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
@@ -48,13 +48,13 @@ pub fn build(b: *std.Build) void {
     });
 
     const exe = b.addExecutable(.{
-        .name = "butler",
+        .name = "mesero",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/main.zig"),
             .target = target,
             .optimize = optimize,
             .imports = &.{
-                .{ .name = "butler", .module = mod },
+                .{ .name = "mesero", .module = mod },
                 .{ .name = "zlog", .module = zlog.module("zlog") },
                 // .{ .name = "zig_yaml", .module = zig_yaml.module("yaml") },
             },

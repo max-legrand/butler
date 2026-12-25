@@ -2,7 +2,7 @@ const std = @import("std");
 const zlog = @import("zlog");
 const Io = std.Io;
 
-const butler = @import("butler");
+const mesero = @import("mesero");
 
 const version = struct {
     const major: u8 = 0;
@@ -17,11 +17,11 @@ const version = struct {
 
 fn usage(output: *std.Io.Writer) !void {
     const usage_string =
-        \\Usage: butler [options] <command> [<args>]
+        \\Usage: mesero [options] <command> [<args>]
         \\
         \\ Arguments:
         \\ -h, --help      Print this help and exit
-        \\ -f, --file      Use custom file as input [default: butler.yaml]
+        \\ -f, --file      Use custom file as input [default: mesero.yaml]
         \\
         \\
     ;
@@ -47,7 +47,7 @@ pub fn main(init: std.process.Init) !u8 {
 
     var args = init.minimal.args;
     var iter = args.iterate();
-    var file: []const u8 = "butler.yaml";
+    var file: []const u8 = "mesero.yaml";
     var verbose = false;
 
     while (iter.next()) |arg| {
@@ -69,7 +69,7 @@ pub fn main(init: std.process.Init) !u8 {
         }
         if (std.mem.eql(u8, arg, "--version")) {
             var buffer: [36]u8 = undefined;
-            try stdout.print("butler v{s}\n", .{try version.print(&buffer)});
+            try stdout.print("mesero v{s}\n", .{try version.print(&buffer)});
             try stdout.flush();
             return 0;
         }
@@ -78,21 +78,21 @@ pub fn main(init: std.process.Init) !u8 {
 
     zlog.debug("Using file {s}", .{file});
 
-    var items: [butler.MAX_CONFIG_ITEMS]*butler.ConfigItem = undefined;
-    var config = butler.Config{ .Items = &items };
+    var items: [mesero.MAX_CONFIG_ITEMS]*mesero.ConfigItem = undefined;
+    var config = mesero.Config{ .Items = &items };
 
-    try butler.parseConfig(allocator, init.io, file, &config);
+    try mesero.parseConfig(allocator, init.io, file, &config);
     defer config.deinit(allocator);
 
-    var graph: butler.graph.Graph = .empty;
-    butler.graph.build(&graph, &config) catch |err| {
+    var graph: mesero.graph.Graph = .empty;
+    mesero.graph.build(&graph, &config) catch |err| {
         zlog.err("graph error: {s}", .{@errorName(err)});
         return 1;
     };
 
-    var order: [butler.MAX_CONFIG_ITEMS]usize = undefined;
-    var blocked_names: [butler.MAX_CONFIG_ITEMS][]const u8 = undefined;
-    switch (butler.graph.topologicalSort(&graph, &order, &blocked_names)) {
+    var order: [mesero.MAX_CONFIG_ITEMS]usize = undefined;
+    var blocked_names: [mesero.MAX_CONFIG_ITEMS][]const u8 = undefined;
+    switch (mesero.graph.topologicalSort(&graph, &order, &blocked_names)) {
         .ok => {},
         .cycle => |names| {
             var joined_buffer: [2048]u8 = undefined;
@@ -112,7 +112,7 @@ pub fn main(init: std.process.Init) !u8 {
             return 1;
         },
     }
-    butler.runner.run(init.io, allocator, init.environ_map, &graph, order[0..graph.len]) catch |err| {
+    mesero.runner.run(init.io, allocator, init.environ_map, &graph, order[0..graph.len]) catch |err| {
         zlog.err("runner error: {s}", .{@errorName(err)});
         return 1;
     };

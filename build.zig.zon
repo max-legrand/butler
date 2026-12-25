@@ -1,7 +1,7 @@
 .{
-    .name = .butler,
+    .name = .mesero,
     .version = "0.0.0",
-    .fingerprint = 0xc6ddea304ade5ea2, // Changing this has security and trust implications.
+    .fingerprint = 0xa3e8241ec50f9e70, // Changing this has security and trust implications.
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .zlog = .{
