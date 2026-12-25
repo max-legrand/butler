@@ -29,9 +29,9 @@ fn logService(level: enum { info, warn, err }, item: *const root.ConfigItem, com
     const prefix = serviceColor(item, &prefix_buffer);
     if (zlog.glog.colors) {
         switch (level) {
-            .info => zlog.info("{s}[{s}] " ++ fmt ++ "\x1b[0m", .{ prefix, item.name } ++ args),
-            .warn => zlog.warn("{s}[{s}] " ++ fmt ++ "\x1b[0m", .{ prefix, item.name } ++ args),
-            .err => zlog.err("{s}[{s}] " ++ fmt ++ "\x1b[0m", .{ prefix, item.name } ++ args),
+            .info => zlog.info("{s}[{s}] \x1b[0m" ++ fmt, .{ prefix, item.name } ++ args),
+            .warn => zlog.warn("{s}[{s}] \x1b[0m" ++ fmt, .{ prefix, item.name } ++ args),
+            .err => zlog.err("{s}[{s}] \x1b[0m" ++ fmt, .{ prefix, item.name } ++ args),
         }
     } else {
         switch (level) {
