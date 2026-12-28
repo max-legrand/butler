@@ -13,13 +13,6 @@ pub fn build(b: *std.Build) void {
     });
     yaml.defineCMacro("YAML_DECLARE_STATIC", "1");
 
-    const cregex = b.addTranslateC(.{
-        .root_source_file = b.path("src/cregex.h"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    });
-
     const mod = b.addModule("mesero", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -28,10 +21,17 @@ pub fn build(b: *std.Build) void {
         .imports = &.{
             .{ .name = "libyaml", .module = yaml.createModule() },
             .{ .name = "zlog", .module = zlog.module("zlog") },
-            .{ .name = "cregex", .module = cregex.createModule() },
         },
     });
     mod.addIncludePath(b.path("vendor/libyaml/include"));
+    // Regex shim: compiled as C rather than translated into Zig, because
+    // glibc's regex_t (struct re_pattern_buffer) has bitfields that aro
+    // demotes to an opaque type Zig cannot allocate. See src/cregex.h.
+    mod.addCSourceFiles(.{
+        .root = b.path("src"),
+        .files = &.{"cregex.c"},
+        .flags = &.{},
+    });
     mod.addCSourceFiles(.{
         .root = b.path("vendor/libyaml/src"),
         .files = &.{

@@ -1,5 +1,11 @@
 const std = @import("std");
-const c = @import("cregex");
+
+// Implemented in cregex.c. See cregex.h for why regex_t is never
+// translated into Zig: glibc's struct re_pattern_buffer has bitfields,
+// which aro demotes to an unallocatable opaque type.
+extern fn mesero_regex_compile(pattern: [*:0]const u8) ?*anyopaque;
+extern fn mesero_regex_matches(expression: *const anyopaque, text: [*:0]const u8) c_int;
+extern fn mesero_regex_free(expression: *anyopaque) void;
 
 pub const MAX_WATCH_ENTRIES = 8192;
 pub const MAX_WATCH_PATTERN_LENGTH = 256;
@@ -76,29 +82,23 @@ fn translatePattern(allocator: std.mem.Allocator, pattern: []const u8) ![:0]u8 {
 }
 
 pub const WatchPattern = struct {
-    expression: *c.regex_t,
-    allocator: std.mem.Allocator,
+    expression: *anyopaque,
 
     pub fn init(allocator: std.mem.Allocator, pattern: []const u8) !WatchPattern {
         const translated = try translatePattern(allocator, pattern);
         defer allocator.free(translated);
-        const expression = try allocator.create(c.regex_t);
-        errdefer allocator.destroy(expression);
-        if (c.regcomp(expression, translated.ptr, c.REG_EXTENDED | c.REG_NOSUB) != 0) {
-            return error.InvalidWatchPattern;
-        }
-        return .{ .expression = expression, .allocator = allocator };
+        const expression = mesero_regex_compile(translated) orelse return error.InvalidWatchPattern;
+        return .{ .expression = expression };
     }
 
     pub fn deinit(self: WatchPattern) void {
-        c.regfree(self.expression);
-        self.allocator.destroy(self.expression);
+        mesero_regex_free(self.expression);
     }
 
     pub fn matches(self: WatchPattern, allocator: std.mem.Allocator, text: []const u8) !bool {
         const terminated = try allocator.dupeSentinel(u8, text, 0);
         defer allocator.free(terminated);
-        return c.regexec(self.expression, terminated.ptr, 0, null, 0) == 0;
+        return mesero_regex_matches(self.expression, terminated.ptr) != 0;
     }
 };
 
