@@ -3,9 +3,29 @@ const std = @import("std");
 const zlog = @import("zlog");
 const command = @import("command.zig");
 const root = @import("root.zig");
+const native_watcher = @import("native_watcher.zig");
 const watcher = @import("watcher.zig");
 
 const poll_interval = std.Io.Duration.fromNanoseconds(100_000_000);
+const poll_interval_ns: i64 = 100 * std.time.ns_per_ms;
+
+fn syncNativeWatcher(io: std.Io, native: *native_watcher.NativeWatcher, scanner: *watcher.Scanner, allocator: std.mem.Allocator) void {
+    if (!native.available()) return;
+    const dirs = scanner.dirPaths(allocator) catch |err| {
+        zlog.err("native watch failed ({s}), falling back to polling", .{@errorName(err)});
+        native.disable(io);
+        return;
+    };
+    const files = scanner.candidatePaths(allocator) catch |err| {
+        zlog.err("native watch failed ({s}), falling back to polling", .{@errorName(err)});
+        native.disable(io);
+        return;
+    };
+    native.sync(io, dirs, files) catch |err| {
+        zlog.err("native watch sync failed ({s}), falling back to polling", .{@errorName(err)});
+        native.disable(io);
+    };
+}
 
 fn parseRgb(color: []const u8) ?[3]u8 {
     if (color.len != 7 or color[0] != '#') return null;
@@ -300,6 +320,22 @@ pub fn run(io: std.Io, allocator: std.mem.Allocator, parent_env: *const std.proc
         watch_target_count += 1;
     }
 
+    // Flattened view for scan(): it records only files matching some
+    // target, so the watch limit tracks watched files, not repo size.
+    // These are copies of the WatchPattern structs in watch_targets;
+    // the cleanup above frees each underlying regex exactly once.
+    var watch_patterns: []watcher.WatchPattern = &.{};
+    if (watch_target_count > 0) {
+        var pattern_count: usize = 0;
+        for (watch_targets[0..watch_target_count]) |target| pattern_count += target.patterns.len;
+        watch_patterns = try slots_arena.allocator().alloc(watcher.WatchPattern, pattern_count);
+        var offset: usize = 0;
+        for (watch_targets[0..watch_target_count]) |target| {
+            @memcpy(watch_patterns[offset..][0..target.patterns.len], target.patterns);
+            offset += target.patterns.len;
+        }
+    }
+
     for (order) |index| {
         if (is_prerequisite[index] and try runPrerequisite(io, &scratch, parent_env, graph, index)) return;
     }
@@ -308,6 +344,12 @@ pub fn run(io: std.Io, allocator: std.mem.Allocator, parent_env: *const std.proc
     defer baseline_arena.deinit();
     var scan_arena = std.heap.ArenaAllocator.init(allocator);
     defer scan_arena.deinit();
+    // Scanner cache outlives individual scans; only reset at shutdown.
+    var scanner_arena = std.heap.ArenaAllocator.init(allocator);
+    defer scanner_arena.deinit();
+    var scanner = watcher.Scanner.init(scanner_arena.allocator(), watch_patterns);
+    var native = native_watcher.NativeWatcher.unavailable;
+    defer native.deinit(io);
     var baseline: []watcher.Entry = &.{};
     var watch_root: std.Io.Dir = undefined;
     var watch_root_open = false;
@@ -320,10 +362,15 @@ pub fn run(io: std.Io, allocator: std.mem.Allocator, parent_env: *const std.proc
             return error.WatchFailed;
         };
         watch_root_open = true;
-        baseline = watcher.scan(io, baseline_arena.allocator(), watch_root) catch |err| {
+        baseline = scanner.scan(io, baseline_arena.allocator(), watch_root) catch |err| {
             zlog.err("watch scan failed: {s}", .{@errorName(err)});
             return error.WatchFailed;
         };
+        native = native_watcher.NativeWatcher.init(scanner_arena.allocator()) catch |err| blk: {
+            zlog.warn("native watch unavailable ({s}), polling", .{@errorName(err)});
+            break :blk native_watcher.NativeWatcher.unavailable;
+        };
+        syncNativeWatcher(io, &native, &scanner, baseline_arena.allocator());
     }
 
     var spawned: usize = 0;
@@ -361,12 +408,19 @@ pub fn run(io: std.Io, allocator: std.mem.Allocator, parent_env: *const std.proc
         if (watch_target_count == 0 and !any_running) break;
 
         if (watch_target_count > 0) {
+            // Native events are the trigger; the scan below is ground
+            // truth (it also catches dirs created before their watch
+            // was registered). Without a native backend, scan every
+            // iteration and let the loop-tail sleep set the cadence.
+            const activity = native.waitForActivity(io, poll_interval_ns);
+            if (native.available() and !activity) continue;
             _ = scan_arena.reset(.retain_capacity);
-            const current = watcher.scan(io, scan_arena.allocator(), watch_root) catch |err| {
+            const current = scanner.scan(io, scan_arena.allocator(), watch_root) catch |err| {
                 zlog.err("watch scan failed: {s}", .{@errorName(err)});
                 try std.Io.sleep(io, poll_interval, .awake);
                 continue;
             };
+            syncNativeWatcher(io, &native, &scanner, scan_arena.allocator());
             var changed: std.ArrayList([]const u8) = .empty;
             try watcher.collectChangedPaths(scan_arena.allocator(), baseline, current, &changed);
             if (changed.items.len > 0) {
@@ -434,7 +488,7 @@ pub fn run(io: std.Io, allocator: std.mem.Allocator, parent_env: *const std.proc
                 }
             }
         }
-        try std.Io.sleep(io, poll_interval, .awake);
+        if (!native.available()) try std.Io.sleep(io, poll_interval, .awake);
     }
 
     if (stop_requested.load(.acquire)) {

@@ -6,6 +6,7 @@ const yaml = @import("libyaml");
 
 pub const command = @import("command.zig");
 pub const graph = @import("graph.zig");
+pub const native_watcher = @import("native_watcher.zig");
 pub const runner = @import("runner.zig");
 pub const shell_words = @import("shell_words.zig");
 pub const watcher = @import("watcher.zig");
