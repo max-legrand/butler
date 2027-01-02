@@ -11,7 +11,10 @@ pub const runner = @import("runner.zig");
 pub const shell_words = @import("shell_words.zig");
 pub const watcher = @import("watcher.zig");
 
-const MAX_CONFIG_SIZE = 1024;
+// The buffer holds the raw file first, then the extracted strings, so it
+// must cover a whole config, not just one field. 64 KiB is far beyond a
+// hand-written service list (64 items max) while staying stack-friendly.
+const MAX_CONFIG_SIZE = 64 * 1024;
 
 pub const Command = union(enum) {
     string: []const u8,
@@ -322,6 +325,22 @@ test "yaml list parses services with dependencies and watchlist" {
     try expectStringSlices(&.{".*\\.txt"}, config.Items[1].watchlist.items());
     try std.testing.expect(config.Items[2].run_as_shell);
     try std.testing.expectEqualStrings("cat test/test.txt", config.Items[2].command.string);
+}
+
+test "strings longer than the old 1KiB limit parse" {
+    var items: [MAX_CONFIG_ITEMS]*ConfigItem = undefined;
+    var config = Config{ .Items = &items };
+    defer config.deinit(std.testing.allocator);
+
+    const long_command = try std.testing.allocator.alloc(u8, 2048);
+    defer std.testing.allocator.free(long_command);
+    @memset(long_command, 'x');
+    const data = try std.fmt.allocPrint(std.testing.allocator, "- name: big\n  command: {s}\n", .{long_command});
+    defer std.testing.allocator.free(data);
+
+    try parseYamlServices(std.testing.allocator, data, &config);
+    try std.testing.expectEqual(@as(usize, 1), config.count);
+    try std.testing.expectEqualStrings(long_command, config.Items[0].command.string);
 }
 
 test "sequence command parses arguments with cwd and env" {
